@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "USPS Batch Status & Remarks Collector",
+  "version": "1.0.0",
+  "description": "Collects USPS tracking IDs, status, and remarks across batches and exports one combined CSV.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://tools.usps.com/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "USPS Collector"
+  }
+}

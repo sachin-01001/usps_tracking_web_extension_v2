@@ -1,1 +1,64 @@
-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      width: 320px;
+      margin: 12px;
+      color: #1f2937;
+    }
+    h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+    }
+    .stats {
+      background: #f3f4f6;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+    button {
+      width: 100%;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    #captureBtn {
+      background: #1d4ed8;
+      color: #fff;
+    }
+    #downloadBtn {
+      background: #047857;
+      color: #fff;
+    }
+    #clearBtn {
+      background: #e5e7eb;
+      color: #111827;
+    }
+    .msg {
+      font-size: 12px;
+      color: #374151;
+      min-height: 18px;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <h3>USPS Tracking Collector</h3>
+  <div class="stats">
+    Saved Records: <strong id="count">0</strong>
+  </div>
+  <button id="captureBtn">Capture Current Page</button>
+  <button id="downloadBtn">Download Final File (CSV)</button>
+  <button id="clearBtn">Clear All Saved Data</button>
+  <div class="msg" id="msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
