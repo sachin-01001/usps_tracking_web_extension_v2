@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "USPS Batch Status & Remarks Collector",
+  "version": "1.0.0",
+  "description": "Collects USPS tracking IDs, status, and remarks across batches in Firefox and exports one combined CSV.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "https://tools.usps.com/*"
+  ],
+  "browser_action": {
+    "default_popup": "popup.html",
+    "default_title": "USPS Collector"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "usps-batch-collector@warehouse-ops.local"
+    }
+  }
+}
