@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>USPS Bulk Extractor v2</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h2>USPS Tracking Bulk Extractor v2</h2>
+      <span id="batchBadge" class="badge">Queue: 0/0 | Saved: 0</span>
+    </div>
+    <p class="subtitle">Rule: Green + Delivered (incl. Agent) → Date, Location, Status, Remark. All others → Status &amp; Remark only.</p>
+
+    <!-- BULK PASTE BOX -->
+    <div class="paste-section">
+      <div class="paste-header">
+        <label for="bulkInput"><strong>Paste Tracking Numbers (up to 5000+)</strong></label>
+        <div class="batch-size-wrap">
+          <label for="batchSize">Batch size:</label>
+          <input id="batchSize" type="number" min="1" max="35" value="35" />
+        </div>
+      </div>
+      <textarea id="bulkInput" rows="4" placeholder="Paste 100s or 5000 tracking numbers here (newline, comma, or space separated)..."></textarea>
+      <div class="btn-row">
+        <button id="saveQueueBtn" class="btn secondary">Save Queue</button>
+        <button id="nextBtn" class="btn primary">Next Batch (Alt+Shift+N)</button>
+        <button id="captureBtn" class="btn success">Capture (Alt+Shift+C)</button>
+        <button id="captureNextBtn" class="btn accent">Capture &amp; Next (Alt+Shift+X)</button>
+      </div>
+    </div>
+
+    <!-- EXPORT & CONTROLS -->
+    <div class="actions">
+      <button id="csvBtn" class="btn" disabled>Download CSV</button>
+      <button id="copyBtn" class="btn" disabled>Copy Table</button>
+      <button id="clearDataBtn" class="btn danger">Clear Saved</button>
+      <button id="resetAllBtn" class="btn danger-outline">Reset All</button>
+    </div>
+
+    <div id="statusMsg" class="status-msg"></div>
+
+    <div class="table-wrap">
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th>Tracking #</th>
+            <th>Status</th>
+            <th>Remark</th>
+            <th>Date</th>
+            <th>Location</th>
+          </tr>
+        </thead>
+        <tbody id="resultBody">
+          <tr><td colspan="5" class="empty">Paste tracking numbers, click "Save Queue", then "Next Batch" and "Capture".</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="shortcuts-bar">
+      <strong>Shortcuts:</strong> <code>Alt+Shift+C</code> Capture | <code>Alt+Shift+N</code> Next Batch | <code>Alt+Shift+X</code> Capture &amp; Next
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
