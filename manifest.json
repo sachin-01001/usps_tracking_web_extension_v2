@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "USPS Tracking Bulk Extractor v4",
-  "version": "2.2.0",
+  "name": "USPS Tracking Bulk Extractor v5 (Auto-Run)",
+  "version": "2.3.0",
   "description": "Bulk paste up to 5000+ USPS tracking numbers, navigate batch-by-batch, capture with Green+Delivered color verification, and export CSV.",
   "permissions": ["activeTab", "scripting", "storage", "tabs"],
   "host_permissions": ["*://tools.usps.com/*"],

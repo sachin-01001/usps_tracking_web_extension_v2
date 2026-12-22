@@ -19,16 +19,19 @@
       <div class="paste-header">
         <label for="bulkInput"><strong>Paste Tracking Numbers (up to 5000+)</strong></label>
         <div class="batch-size-wrap">
-          <label for="batchSize">Batch size:</label>
+          <label for="batchSize">Batch:</label>
           <input id="batchSize" type="number" min="1" max="35" value="35" />
+          <label for="delaySec" style="margin-left:6px;">Wait (s):</label>
+          <input id="delaySec" type="number" min="2" max="30" value="4" />
         </div>
       </div>
       <textarea id="bulkInput" rows="4" placeholder="Paste 100s or 5000 tracking numbers here (newline, comma, or space separated)..."></textarea>
       <div class="btn-row">
         <button id="saveQueueBtn" class="btn secondary">Save Queue</button>
-        <button id="nextBtn" class="btn primary">Next Batch (Alt+Shift+N)</button>
-        <button id="captureBtn" class="btn success">Capture (Alt+Shift+C)</button>
-        <button id="captureNextBtn" class="btn accent">Capture &amp; Next (Alt+Shift+X)</button>
+        <button id="nextBtn" class="btn primary">Next Batch</button>
+        <button id="captureBtn" class="btn success">Capture</button>
+        <button id="captureNextBtn" class="btn accent">Capture &amp; Next</button>
+        <button id="autoRunBtn" class="btn auto">▶ Start Auto-Run</button>
       </div>
     </div>
 

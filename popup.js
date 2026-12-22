@@ -4,12 +4,16 @@ let state = {
   queue: [],
   currentIndex: 0,
   batchSize: 35,
-  records: []
+  records: [],
+  autoRun: false,
+  delaySec: 4
 };
 
 const batchBadge = document.getElementById("batchBadge");
 const bulkInput = document.getElementById("bulkInput");
 const batchSizeInput = document.getElementById("batchSize");
+const delaySecInput = document.getElementById("delaySec");
+const autoRunBtn = document.getElementById("autoRunBtn");
 const saveQueueBtn = document.getElementById("saveQueueBtn");
 const nextBtn = document.getElementById("nextBtn");
 const captureBtn = document.getElementById("captureBtn");
@@ -27,7 +31,15 @@ function escapeCsv(val) {
 }
 
 function updateBadge() {
-  batchBadge.textContent = `Queue: ${state.currentIndex}/${state.queue.length} | Saved: ${state.records.length}`;
+  const statusTag = state.autoRun ? " | AUTO ON" : "";
+  batchBadge.textContent = `Queue: ${state.currentIndex}/${state.queue.length} | Saved: ${state.records.length}${statusTag}`;
+  if (state.autoRun) {
+    autoRunBtn.textContent = "■ Stop Auto-Run";
+    autoRunBtn.classList.add("running");
+  } else {
+    autoRunBtn.textContent = "▶ Start Auto-Run";
+    autoRunBtn.classList.remove("running");
+  }
 }
 
 function renderTable(rows) {
@@ -68,12 +80,15 @@ function saveStorage(patch) {
 
 function loadStorage() {
   return new Promise((resolve) => {
-    api.storage.local.get(["queue", "currentIndex", "batchSize", "records"], (res) => {
+    api.storage.local.get(["queue", "currentIndex", "batchSize", "records", "autoRun", "delaySec"], (res) => {
       state.queue = res.queue || [];
       state.currentIndex = res.currentIndex || 0;
       state.batchSize = res.batchSize || 35;
       state.records = res.records || [];
+      state.autoRun = !!res.autoRun;
+      state.delaySec = typeof res.delaySec === "number" ? res.delaySec : 4;
       batchSizeInput.value = state.batchSize;
+      delaySecInput.value = state.delaySec;
       updateBadge();
       renderTable(state.records);
       resolve();
@@ -229,3 +244,46 @@ resetAllBtn.addEventListener("click", async () => {
 
 // Initialize on popup open
 loadStorage();
+
+
+delaySecInput.addEventListener("change", async () => {
+  const d = Math.max(2, Math.min(30, parseInt(delaySecInput.value, 10) || 4));
+  delaySecInput.value = d;
+  await saveStorage({ delaySec: d });
+});
+
+autoRunBtn.addEventListener("click", async () => {
+  if (state.autoRun) {
+    api.runtime.sendMessage({ action: "STOP_AUTO_RUN" }, async () => {
+      await saveStorage({ autoRun: false });
+      statusMsg.textContent = "Auto-Run stopped.";
+    });
+    return;
+  }
+  if (!state.queue.length) {
+    statusMsg.textContent = "Queue is empty. Paste tracking numbers and click Save Queue first.";
+    return;
+  }
+  if (state.currentIndex >= state.queue.length) {
+    statusMsg.textContent = "All batches already completed! Download CSV or paste a new queue.";
+    return;
+  }
+  const d = Math.max(2, Math.min(30, parseInt(delaySecInput.value, 10) || 4));
+  await saveStorage({ delaySec: d, autoRun: true });
+  statusMsg.textContent = "Auto-Run started! Opening batches & capturing automatically...";
+  api.runtime.sendMessage({ action: "START_AUTO_RUN" });
+});
+
+// Keep popup UI live-updated while Auto-Run works in the background
+if (api.storage && api.storage.onChanged) {
+  api.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes.currentIndex) state.currentIndex = changes.currentIndex.newValue || 0;
+    if (changes.autoRun) state.autoRun = !!changes.autoRun.newValue;
+    if (changes.records) {
+      state.records = changes.records.newValue || [];
+      renderTable(state.records);
+    }
+    updateBadge();
+  });
+}

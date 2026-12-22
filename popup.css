@@ -192,3 +192,13 @@ td.empty {
   border-radius: 3px;
   color: #0f172a;
 }
+
+.btn.auto {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
+}
+.btn.auto.running {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
