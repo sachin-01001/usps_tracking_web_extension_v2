@@ -1,306 +1,289 @@
 const api = typeof browser !== "undefined" ? browser : chrome;
-const STORAGE_KEY = "usps_collected_rows_v1";
 
-function storageGet(keys) {
-  return new Promise((resolve) => {
-    if (typeof browser !== "undefined" && browser.storage && browser.storage.local.get.length <= 1) {
-      resolve(browser.storage.local.get(keys));
-    } else {
-      api.storage.local.get(keys, (res) => resolve(res || {}));
-    }
-  });
+let state = {
+  queue: [],
+  currentIndex: 0,
+  batchSize: 35,
+  records: [],
+  autoRun: false,
+  delaySec: 4
+};
+
+const batchBadge = document.getElementById("batchBadge");
+const bulkInput = document.getElementById("bulkInput");
+const batchSizeInput = document.getElementById("batchSize");
+const delaySecInput = document.getElementById("delaySec");
+const autoRunBtn = document.getElementById("autoRunBtn");
+const saveQueueBtn = document.getElementById("saveQueueBtn");
+const nextBtn = document.getElementById("nextBtn");
+const captureBtn = document.getElementById("captureBtn");
+const captureNextBtn = document.getElementById("captureNextBtn");
+const csvBtn = document.getElementById("csvBtn");
+const copyBtn = document.getElementById("copyBtn");
+const clearDataBtn = document.getElementById("clearDataBtn");
+const resetAllBtn = document.getElementById("resetAllBtn");
+const statusMsg = document.getElementById("statusMsg");
+const resultBody = document.getElementById("resultBody");
+
+function escapeCsv(val) {
+  const s = (val || "").toString().replace(/"/g, '""');
+  return `"${s}"`;
 }
 
-function storageSet(obj) {
-  return new Promise((resolve) => {
-    if (typeof browser !== "undefined" && browser.storage && browser.storage.local.set.length <= 1) {
-      resolve(browser.storage.local.set(obj));
-    } else {
-      api.storage.local.set(obj, () => resolve());
-    }
-  });
-}
-
-function getActiveTab() {
-  return new Promise((resolve) => {
-    if (typeof browser !== "undefined" && browser.tabs && browser.tabs.query.length <= 1) {
-      browser.tabs.query({ active: true, currentWindow: true }).then((tabs) => resolve(tabs[0]));
-    } else {
-      api.tabs.query({ active: true, currentWindow: true }, (tabs) => resolve(tabs && tabs[0]));
-    }
-  });
-}
-
-function runPageExtraction(tabId) {
-  const code = `(${extractUspsRowsFromDom.toString()})()`;
-  return new Promise((resolve, reject) => {
-    if (typeof browser !== "undefined" && browser.tabs && browser.tabs.executeScript) {
-      browser.tabs.executeScript(tabId, { code })
-        .then((res) => resolve(Array.isArray(res) ? res[0] : res))
-        .catch(reject);
-    } else {
-      api.tabs.executeScript(tabId, { code }, (res) => {
-        if (api.runtime && api.runtime.lastError) {
-          reject(new Error(api.runtime.lastError.message));
-        } else {
-          resolve(Array.isArray(res) ? res[0] : res);
-        }
-      });
-    }
-  });
-}
-
-function extractUspsRowsFromDom() {
-  const TRACKING_RE = /\b(?:9[2345]\d{18,24}|420\d{27,31}|[A-Z]{2}\d{9}US)\b/g;
-  const STATUS_LIST = [
-    "Tracking Not Available",
-    "Delivered",
-    "Delivery Attempted",
-    "Delivery Attempt",
-    "Out for Delivery",
-    "Available for Pickup",
-    "Preparing for Delivery",
-    "On the Way",
-    "Alert",
-    "In Transit",
-    "Accepted",
-    "Shipping Label Created",
-    "Return to Sender",
-    "Forwarded",
-    "Held at Post Office"
-  ];
-  const PROGRESS_STEPS = new Set([
-    "delivered",
-    "out for delivery",
-    "preparing for delivery",
-    "on the way",
-    "in transit",
-    "accepted",
-    "shipping label created"
-  ]);
-  const NOISE_RE = /^(?:tracking number|track another package|copy|add to informed delivery|text & email updates|latest update|history|show less|show more|more|less|usps tracking|status|remarks|delivery date|scheduled delivery|get more out of usps tracking:?|usps tracking plus®?|product information|see all tracking history|what do usps tracking statuses mean\??|delivery instructions|remove|usps tracking plus™? archives|if you'd like to see the tracking information for an item sent in the past, go to usps tracking plus®? archives\.?|your item could not be delivered.*|we now anticipate delivery.*|your item was returned to the sender.*|your item arrived at our usps facility.*|your item was forwarded.*|your item is being processed.*|this is a reminder to arrange.*|we were unable to deliver.*|we could not access the delivery location.*|the return on your item was processed.*|your item arrived at the .* post office.*|your shipment was received.*)$/i;
-  const DATE_RE = /^(?:(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},?\s+\d{4}(?:\s+\d{1,2}:\d{2}\s*(?:AM|PM))?|\d{1,2}[-/]\d{1,2}[-/]\d{4}(?:\s+\d{1,2}:\d{2}\s*(?:AM|PM))?)$/i;
-  const CITY_STATE_RE = /^[A-Z][A-Z\s.'-]+,\s*[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?$/;
-
-  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
-
-  function matchStatus(line) {
-    const t = clean(line);
-    for (const st of STATUS_LIST) {
-      const re = new RegExp(`^${st.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
-      if (re.test(t)) {
-        return /^delivery\s+attempt$/i.test(t) ? "Delivery Attempted" : st;
-      }
-    }
-    return "";
+function updateBadge() {
+  const statusTag = state.autoRun ? " | AUTO ON" : "";
+  batchBadge.textContent = `Queue: ${state.currentIndex}/${state.queue.length} | Saved: ${state.records.length}${statusTag}`;
+  if (state.autoRun) {
+    autoRunBtn.textContent = "■ Stop Auto-Run";
+    autoRunBtn.classList.add("running");
+  } else {
+    autoRunBtn.textContent = "▶ Start Auto-Run";
+    autoRunBtn.classList.remove("running");
   }
-
-  function isGreyedOrDisabled(el) {
-    if (!el) return false;
-    const style = window.getComputedStyle(el);
-    const opacity = parseFloat(style.opacity || "1");
-    if (opacity < 0.65) return true;
-    const cls = (el.className || "").toString().toLowerCase();
-    if (cls.includes("disabled") || cls.includes("inactive") || cls.includes("upcoming") || cls.includes("pending-step")) {
-      return true;
-    }
-    return false;
-  }
-
-  const allEls = Array.from(document.querySelectorAll("body *"));
-  const cardContainers = [];
-  const seenContainers = new Set();
-
-  for (const el of allEls) {
-    if (!el.children || el.children.length > 12) continue;
-    const txt = clean(el.innerText || "");
-    if (!txt || txt.length > 2500) continue;
-    if (/tracking number/i.test(txt) && TRACKING_RE.test(txt)) {
-      TRACKING_RE.lastIndex = 0;
-      let box = el;
-      for (let up = 0; up < 5 && box && box.parentElement; up++) {
-        const pTxt = clean(box.parentElement.innerText || "");
-        const idMatches = pTxt.match(TRACKING_RE) || [];
-        if (idMatches.length > 1) break;
-        box = box.parentElement;
-      }
-      if (box && !seenContainers.has(box)) {
-        seenContainers.add(box);
-        cardContainers.push(box);
-      }
-    }
-  }
-
-  const results = [];
-  const seenIds = new Set();
-
-  for (const box of cardContainers) {
-    const lines = (box.innerText || "")
-      .split("\n")
-      .map(clean)
-      .filter(Boolean);
-
-    let tid = "";
-    let tidIdx = -1;
-    for (let i = 0; i < lines.length; i++) {
-      const m = lines[i].match(TRACKING_RE);
-      if (m) {
-        tid = m[0].toUpperCase();
-        tidIdx = i;
-        break;
-      }
-    }
-    if (!tid || seenIds.has(tid)) continue;
-    seenIds.add(tid);
-
-    const afterLines = lines.slice(tidIdx + 1).filter((ln) => !ln.toUpperCase().includes(tid) && !NOISE_RE.test(ln));
-
-    let status = "";
-    let remarks = "";
-
-    const statusCandidates = Array.from(box.querySelectorAll("h1, h2, h3, h4, h5, strong, b, span, div, p"))
-      .filter((node) => {
-        if (isGreyedOrDisabled(node)) return false;
-        const ownText = clean(node.innerText || "");
-        return Boolean(matchStatus(ownText));
-      });
-
-    for (const node of statusCandidates) {
-      const st = matchStatus(node.innerText || "");
-      if (!st) continue;
-      if (st === "Tracking Not Available") {
-        status = "Tracking Not Available";
-        remarks = "Tracking Not Available";
-        break;
-      }
-      if (st === "Delivered") {
-        const hasAnotherActiveBelow = statusCandidates.some((other) => {
-          if (other === node) return false;
-          const oSt = matchStatus(other.innerText || "");
-          return oSt && oSt !== "Delivered" && (node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING);
-        });
-        if (hasAnotherActiveBelow) continue;
-      }
-      status = st;
-      const parent = node.parentElement;
-      if (parent) {
-        const pLines = (parent.innerText || "").split("\n").map(clean).filter(Boolean);
-        const idxInP = pLines.findIndex((x) => matchStatus(x).toLowerCase() === st.toLowerCase());
-        for (let k = idxInP + 1; k < pLines.length; k++) {
-          const cand = pLines[k];
-          if (!cand || NOISE_RE.test(cand) || DATE_RE.test(cand) || CITY_STATE_RE.test(cand)) continue;
-          if (PROGRESS_STEPS.has(cand.toLowerCase())) continue;
-          remarks = cand.slice(0, 180);
-          break;
-        }
-      }
-      if (status) break;
-    }
-
-    if (!status) {
-      for (let j = 0; j < afterLines.length; j++) {
-        const st = matchStatus(afterLines[j]);
-        if (!st) continue;
-        const nextLine = afterLines[j + 1] || "";
-        if (st !== "Tracking Not Available" && PROGRESS_STEPS.has(st.toLowerCase()) && (!nextLine || DATE_RE.test(nextLine) || CITY_STATE_RE.test(nextLine))) {
-          continue;
-        }
-        status = st;
-        if (st === "Tracking Not Available") {
-          remarks = "Tracking Not Available";
-        } else if (st !== "Delivered") {
-          for (let k = j + 1; k < afterLines.length; k++) {
-            const c = afterLines[k];
-            if (!c || NOISE_RE.test(c) || DATE_RE.test(c) || CITY_STATE_RE.test(c) || PROGRESS_STEPS.has(c.toLowerCase())) continue;
-            remarks = c.slice(0, 180);
-            break;
-          }
-        }
-        break;
-      }
-    }
-
-    results.push({
-      tracking_id: tid,
-      status: status || "Check Status",
-      remarks: remarks || ""
-    });
-  }
-
-  return results;
 }
 
-function csvEscape(val) {
-  const s = String(val ?? "");
-  return `"${s.replace(/"/g, '""')}"`;
-}
-
-async function refreshCount() {
-  const data = await storageGet(STORAGE_KEY);
-  const rows = data[STORAGE_KEY] || [];
-  document.getElementById("count").textContent = String(rows.length);
-}
-
-document.getElementById("captureBtn").addEventListener("click", async () => {
-  const msg = document.getElementById("msg");
-  msg.textContent = "Reading page...";
-  try {
-    const tab = await getActiveTab();
-    if (!tab || !tab.id) {
-      msg.textContent = "No active tab found.";
-      return;
-    }
-    const extracted = await runPageExtraction(tab.id);
-    const list = Array.isArray(extracted) ? extracted : [];
-
-    const data = await storageGet(STORAGE_KEY);
-    const existing = data[STORAGE_KEY] || [];
-    const byId = new Map(existing.map((r) => [r.tracking_id, r]));
-
-    let added = 0;
-    for (const r of list) {
-      if (!byId.has(r.tracking_id)) {
-        added += 1;
-      }
-      byId.set(r.tracking_id, r);
-    }
-
-    const updated = Array.from(byId.values());
-    await storageSet({ [STORAGE_KEY]: updated });
-    await refreshCount();
-    msg.textContent = `Captured ${list.length} on page (${added} new). Total: ${updated.length}`;
-  } catch (err) {
-    msg.textContent = "Error: " + (err && err.message ? err.message : String(err));
-  }
-});
-
-document.getElementById("downloadBtn").addEventListener("click", async () => {
-  const msg = document.getElementById("msg");
-  const data = await storageGet(STORAGE_KEY);
-  const rows = data[STORAGE_KEY] || [];
-  if (!rows.length) {
-    msg.textContent = "No saved records to download.";
+function renderTable(rows) {
+  resultBody.innerHTML = "";
+  if (!rows || rows.length === 0) {
+    resultBody.innerHTML =
+      '<tr><td colspan="5" class="empty">No saved records yet. Open a USPS batch and click "Capture".</td></tr>';
+    csvBtn.disabled = true;
+    copyBtn.disabled = true;
     return;
   }
 
-  const header = ["Tracking ID", "Status", "Remarks"].map(csvEscape).join(",");
-  const lines = rows.map((r) => [`="${String(r.tracking_id ?? "").replace(/"/g, '""')}"`, csvEscape(r.status), csvEscape(r.remarks)].join(","));
-  const csvContent = "\uFEFF" + [header, ...lines].join("\r\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    if (r.isGreenDelivery) tr.className = "green-row";
 
+    [r.trackingNumber, r.status, r.remark, r.date, r.location].forEach((val) => {
+      const td = document.createElement("td");
+      td.textContent = val || "";
+      tr.appendChild(td);
+    });
+    resultBody.appendChild(tr);
+  }
+
+  csvBtn.disabled = false;
+  copyBtn.disabled = false;
+}
+
+function saveStorage(patch) {
+  Object.assign(state, patch);
+  return new Promise((resolve) => {
+    api.storage.local.set(patch, () => {
+      updateBadge();
+      resolve();
+    });
+  });
+}
+
+function loadStorage() {
+  return new Promise((resolve) => {
+    api.storage.local.get(["queue", "currentIndex", "batchSize", "records", "autoRun", "delaySec"], (res) => {
+      state.queue = res.queue || [];
+      state.currentIndex = res.currentIndex || 0;
+      state.batchSize = res.batchSize || 35;
+      state.records = res.records || [];
+      state.autoRun = !!res.autoRun;
+      state.delaySec = typeof res.delaySec === "number" ? res.delaySec : 4;
+      batchSizeInput.value = state.batchSize;
+      delaySecInput.value = state.delaySec;
+      updateBadge();
+      renderTable(state.records);
+      resolve();
+    });
+  });
+}
+
+function parseTrackingNumbers(text) {
+  const tokens = (text || "").split(/[\s,;]+/).map((t) => t.replace(/[^0-9A-Za-z]/g, "").trim());
+  const valid = [];
+  const seen = new Set();
+  for (const t of tokens) {
+    if (t.length >= 8 && !seen.has(t)) {
+      seen.add(t);
+      valid.push(t);
+    }
+  }
+  return valid;
+}
+
+function mergeRecords(existing, incoming) {
+  const map = new Map();
+  for (const r of existing) {
+    map.set(r.trackingNumber, r);
+  }
+  for (const r of incoming) {
+    if (r && r.trackingNumber) {
+      map.set(r.trackingNumber, r);
+    }
+  }
+  return Array.from(map.values());
+}
+
+saveQueueBtn.addEventListener("click", async () => {
+  const list = parseTrackingNumbers(bulkInput.value);
+  const bSize = Math.max(1, Math.min(35, parseInt(batchSizeInput.value, 10) || 35));
+  if (!list.length) {
+    statusMsg.textContent = "Please paste valid tracking numbers first.";
+    return;
+  }
+  await saveStorage({ queue: list, currentIndex: 0, batchSize: bSize });
+  statusMsg.textContent = `Saved ${list.length} unique tracking numbers (batch size: ${bSize}). Click "Next Batch"!`;
+});
+
+batchSizeInput.addEventListener("change", async () => {
+  const bSize = Math.max(1, Math.min(35, parseInt(batchSizeInput.value, 10) || 35));
+  batchSizeInput.value = bSize;
+  await saveStorage({ batchSize: bSize });
+});
+
+async function goNextBatch() {
+  if (!state.queue.length) {
+    statusMsg.textContent = "Queue is empty. Paste tracking numbers and click Save Queue.";
+    return false;
+  }
+  if (state.currentIndex >= state.queue.length) {
+    statusMsg.textContent = "All batches completed! Click Download CSV to export.";
+    return false;
+  }
+  const end = Math.min(state.currentIndex + state.batchSize, state.queue.length);
+  const batch = state.queue.slice(state.currentIndex, end);
+  const url = `https://tools.usps.com/go/TrackConfirmAction?tLabels=${batch.join(",")}`;
+
+  await saveStorage({ currentIndex: end });
+  statusMsg.textContent = `Opening items ${state.currentIndex - batch.length + 1}–${end} of ${state.queue.length}...`;
+
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  if (tab && tab.id) {
+    await api.tabs.update(tab.id, { url });
+  } else {
+    await api.tabs.create({ url });
+  }
+  return true;
+}
+
+function captureCurrent() {
+  return new Promise(async (resolve) => {
+    statusMsg.textContent = "Capturing current page...";
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.id) {
+      statusMsg.textContent = "No active tab found.";
+      resolve(false);
+      return;
+    }
+
+    api.tabs.sendMessage(tab.id, { action: "EXTRACT_USPS" }, async (response) => {
+      if (api.runtime.lastError || !response || !response.ok) {
+        statusMsg.textContent = "Open a USPS tracking page, wait for it to load (or refresh), then try again.";
+        resolve(false);
+        return;
+      }
+      const incoming = response.data || [];
+      const merged = mergeRecords(state.records, incoming);
+      await saveStorage({ records: merged });
+      renderTable(merged);
+      const greenCount = incoming.filter((d) => d.isGreenDelivery).length;
+      statusMsg.textContent = `Captured ${incoming.length} (${greenCount} Green Delivered). Total saved: ${merged.length}`;
+      resolve(true);
+    });
+  });
+}
+
+nextBtn.addEventListener("click", goNextBatch);
+captureBtn.addEventListener("click", captureCurrent);
+captureNextBtn.addEventListener("click", async () => {
+  await captureCurrent();
+  await goNextBatch();
+});
+
+csvBtn.addEventListener("click", () => {
+  if (!state.records.length) return;
+  const header = ["Tracking Number", "Status", "Remark", "Date", "Location"];
+  const lines = [header.map(escapeCsv).join(",")];
+  for (const r of state.records) {
+    const rawTn = (r.trackingNumber || "").toString(); const mTn = rawTn.match(/(9\d{19,25}|\d{18,34})/) || rawTn.match(/\d{10,}/); const cleanTn = mTn ? (mTn[1] || mTn[0]) : rawTn.replace(/\D/g, "").trim();
+    const excelTextTn = cleanTn ? `="${cleanTn}"` : "";
+    lines.push([excelTextTn, escapeCsv(r.status), escapeCsv(r.remark), escapeCsv(r.date), escapeCsv(r.location)].join(","));
+  }
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "usps_tracking_final.csv";
+  a.download = `usps_tracking_export_${state.records.length}.csv`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  msg.textContent = `Downloaded ${rows.length} rows.`;
+  URL.revokeObjectURL(url);
 });
 
-document.getElementById("clearBtn").addEventListener("click", async () => {
-  await storageSet({ [STORAGE_KEY]: [] });
-  await refreshCount();
-  document.getElementById("msg").textContent = "Saved data cleared.";
+copyBtn.addEventListener("click", async () => {
+  if (!state.records.length) return;
+  const header = ["Tracking Number", "Status", "Remark", "Date", "Location"];
+  const lines = [header.join("\t")];
+  for (const r of state.records) {
+    const rawTn = (r.trackingNumber || "").toString(); const mTn = rawTn.match(/(9\d{19,25}|\d{18,34})/) || rawTn.match(/\d{10,}/); const cleanTn = mTn ? (mTn[1] || mTn[0]) : rawTn.replace(/\D/g, "").trim();
+    const excelTextTn = cleanTn ? `="${cleanTn}"` : "";
+    lines.push([excelTextTn, r.status, r.remark, r.date, r.location].join("\t"));
+  }
+  await navigator.clipboard.writeText(lines.join("\n"));
+  statusMsg.textContent = `Copied ${state.records.length} records to clipboard!`;
 });
 
-refreshCount();
+clearDataBtn.addEventListener("click", async () => {
+  await saveStorage({ records: [] });
+  renderTable([]);
+  statusMsg.textContent = "Cleared saved records (queue kept).";
+});
+
+resetAllBtn.addEventListener("click", async () => {
+  bulkInput.value = "";
+  await saveStorage({ queue: [], currentIndex: 0, records: [] });
+  renderTable([]);
+  statusMsg.textContent = "Full reset complete.";
+});
+
+// Initialize on popup open
+loadStorage();
+
+
+delaySecInput.addEventListener("change", async () => {
+  const d = Math.max(2, Math.min(30, parseInt(delaySecInput.value, 10) || 4));
+  delaySecInput.value = d;
+  await saveStorage({ delaySec: d });
+});
+
+autoRunBtn.addEventListener("click", async () => {
+  if (state.autoRun) {
+    api.runtime.sendMessage({ action: "STOP_AUTO_RUN" }, async () => {
+      await saveStorage({ autoRun: false });
+      statusMsg.textContent = "Auto-Run stopped.";
+    });
+    return;
+  }
+  if (!state.queue.length) {
+    statusMsg.textContent = "Queue is empty. Paste tracking numbers and click Save Queue first.";
+    return;
+  }
+  if (state.currentIndex >= state.queue.length) {
+    statusMsg.textContent = "All batches already completed! Download CSV or paste a new queue.";
+    return;
+  }
+  const d = Math.max(2, Math.min(30, parseInt(delaySecInput.value, 10) || 4));
+  await saveStorage({ delaySec: d, autoRun: true });
+  statusMsg.textContent = "Auto-Run started! Opening batches & capturing automatically...";
+  api.runtime.sendMessage({ action: "START_AUTO_RUN" });
+});
+
+// Keep popup UI live-updated while Auto-Run works in the background
+if (api.storage && api.storage.onChanged) {
+  api.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes.currentIndex) state.currentIndex = changes.currentIndex.newValue || 0;
+    if (changes.autoRun) state.autoRun = !!changes.autoRun.newValue;
+    if (changes.records) {
+      state.records = changes.records.newValue || [];
+      renderTable(state.records);
+    }
+    updateBadge();
+  });
+}
