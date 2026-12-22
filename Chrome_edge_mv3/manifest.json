@@ -1,12 +1,49 @@
 {
   "manifest_version": 3,
-  "name": "USPS Batch Status & Remarks Collector",
-  "version": "1.0.0",
-  "description": "Collects USPS tracking IDs, status, and remarks across batches and exports one combined CSV.",
-  "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["https://tools.usps.com/*"],
+  "name": "USPS Tracking Bulk Extractor v5 (Auto-Run)",
+  "version": "2.3.0",
+  "description": "Bulk paste up to 5000+ USPS tracking numbers, navigate batch-by-batch, capture with Green+Delivered color verification, and export CSV.",
+  "permissions": ["activeTab", "scripting", "storage", "tabs"],
+  "host_permissions": ["*://tools.usps.com/*"],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "USPS Collector"
+    "default_title": "USPS Bulk Extractor v2"
+  },
+  "background": {
+    "scripts": ["background.js"],
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://tools.usps.com/go/TrackConfirmAction*", "*://tools.usps.com/tracking*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "capture-data": {
+      "suggested_key": {
+        "default": "Alt+Shift+C"
+      },
+      "description": "Capture tracking data from current USPS tab"
+    },
+    "next-batch": {
+      "suggested_key": {
+        "default": "Alt+Shift+N"
+      },
+      "description": "Open next batch of tracking numbers"
+    },
+    "capture-and-next": {
+      "suggested_key": {
+        "default": "Alt+Shift+X"
+      },
+      "description": "Capture current page and open next batch"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "usps-bulk-extractor-v2@local.addon",
+      "strict_min_version": "109.0"
+    }
   }
 }
